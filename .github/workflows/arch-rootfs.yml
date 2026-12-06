@@ -1,0 +1,141 @@
+name: Build and Release Arch Linux ARM Rootfs
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_distro_pin:
+        description: Commit updated distro.properties pin to repository
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-arch-rootfs:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Capture Arch Linux ARM packages
+        run: sh native/garden-arch/rootfs/build-rootfs.sh capture
+
+      - name: Build deterministic Arch Linux ARM rootfs
+        run: sh native/garden-arch/rootfs/build-rootfs.sh build
+
+      - name: Compute release metadata
+        id: meta
+        run: |
+          set -eu
+          OUT_DIR="native/garden-arch/rootfs/out"
+          TARBALL="$(ls "$OUT_DIR"/senzuterm-arch-aarch64-rootfs-*.tar.gz | head -n 1)"
+          BASENAME="$(basename "$TARBALL")"
+          SHA="$(sha256sum "$TARBALL" | cut -d' ' -f1)"
+          SHA12="$(printf %.12s "$SHA")"
+          TAG="arch-rootfs-aarch64-$SHA12"
+          COMPRESSED_SIZE="$(stat -c %s "$TARBALL")"
+          MANIFEST="$OUT_DIR/senzuterm-arch-aarch64-rootfs-$SHA12.manifest.txt"
+          UNCOMPRESSED_SIZE="$(sed -n 's/^uncompressed_size: //p' "$MANIFEST")"
+          SYNC_DATE="$(sed -n 's/^sync_finished: //p' "$MANIFEST" | cut -dT -f1)"
+          REPO="${GITHUB_REPOSITORY}"
+          URL="https://github.com/${REPO}/releases/download/${TAG}/${BASENAME}"
+
+          {
+            echo "tarball=$TARBALL"
+            echo "basename=$BASENAME"
+            echo "sha=$SHA"
+            echo "sha12=$SHA12"
+            echo "tag=$TAG"
+            echo "compressed_size=$COMPRESSED_SIZE"
+            echo "uncompressed_size=$UNCOMPRESSED_SIZE"
+            echo "sync_date=$SYNC_DATE"
+            echo "source_url=$URL"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: arch-rootfs-${{ steps.meta.outputs.sha12 }}
+          path: native/garden-arch/rootfs/out/*
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          TAG="${{ steps.meta.outputs.tag }}"
+          MANIFEST="native/garden-arch/rootfs/out/senzuterm-arch-aarch64-rootfs-${{ steps.meta.outputs.sha12 }}.manifest.txt"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" native/garden-arch/rootfs/out/senzuterm-arch-aarch64-rootfs-* --clobber
+          else
+            gh release create "$TAG" \
+              native/garden-arch/rootfs/out/senzuterm-arch-aarch64-rootfs-* \
+              --title "Arch Linux ARM Rootfs (${{ steps.meta.outputs.sync_date }})" \
+              --notes-file "$MANIFEST"
+          fi
+
+      - name: Update distro.properties pin
+        if: ${{ inputs.commit_distro_pin }}
+        run: |
+          set -eu
+          PROPS="native/garden-arch/src/main/assets/garden/arch/distro.properties"
+          cat > "$PROPS" <<EOF
+          # SenzuTerm Rolling -- the Arch Linux ARM edition metadata.
+          # Built and pinned by native/garden-arch/rootfs/build-rootfs.sh via
+          # .github/workflows/arch-rootfs.yml and downloaded on demand from GitHub Releases.
+          editionName=SenzuTerm Rolling
+          distroName=Arch Linux ARM
+          distroVersion=AArch64 (packages as of ${{ steps.meta.outputs.sync_date }})
+          distroDir=arch-aarch64
+
+          imageId=arch-aarch64-${{ steps.meta.outputs.sha12 }}
+          architecture=aarch64
+          # Downloaded only after explicit user consent and verified against both
+          # compressedSize and sha256 below before extraction.
+          sourceUrl=${{ steps.meta.outputs.source_url }}
+          assetName=senzuterm-arch-aarch64-rootfs-${{ steps.meta.outputs.sha12 }}.tgz
+          sha256=${{ steps.meta.outputs.sha }}
+          compressedSize=${{ steps.meta.outputs.compressed_size }}
+          uncompressedSize=${{ steps.meta.outputs.uncompressed_size }}
+          schemaVersion=1
+
+          # Debian 13 uses 7682; Arch uses 7683 so editions run side by side.
+          lanPort=7683
+          sudoBinary=usr/bin/sudo
+
+          packageManager=pacman
+          adminGroup=wheel
+          pacmanKeyring=archlinuxarm
+          # Arch Linux ARM Build System <builder@archlinuxarm.org>
+          packageSigningKey=68B3537F39A313B3E574D06777193F152BDBE6A6
+          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$PROPS"
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(arch): pin rootfs ${{ steps.meta.outputs.sha12 }}"
+            git push
+          fi
+
+      - name: Write job summary
+        run: |
+          {
+            echo "### Arch Linux ARM Rootfs Release"
+            echo "- **Tag:** \`${{ steps.meta.outputs.tag }}\`"
+            echo "- **URL:** ${{ steps.meta.outputs.source_url }}"
+            echo "- **SHA-256:** \`${{ steps.meta.outputs.sha }}\`"
+            echo "- **Compressed size:** \`${{ steps.meta.outputs.compressed_size }}\`"
+            echo "- **Uncompressed size:** \`${{ steps.meta.outputs.uncompressed_size }}\`"
+            echo ""
+            echo "\`\`\`properties"
+            echo "distroVersion=AArch64 (packages as of ${{ steps.meta.outputs.sync_date }})"
+            echo "imageId=arch-aarch64-${{ steps.meta.outputs.sha12 }}"
+            echo "sourceUrl=${{ steps.meta.outputs.source_url }}"
+            echo "assetName=senzuterm-arch-aarch64-rootfs-${{ steps.meta.outputs.sha12 }}.tgz"
+            echo "sha256=${{ steps.meta.outputs.sha }}"
+            echo "compressedSize=${{ steps.meta.outputs.compressed_size }}"
+            echo "uncompressedSize=${{ steps.meta.outputs.uncompressed_size }}"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"

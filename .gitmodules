@@ -1,0 +1,12 @@
+[submodule "native/third_party/proot"]
+	path = native/third_party/proot
+	url = https://github.com/termux/proot.git
+[submodule "native/third_party/libandroid-shmem"]
+	path = native/third_party/libandroid-shmem
+	url = https://github.com/termux/libandroid-shmem.git
+[submodule "native/third_party/thothdock"]
+	path = native/third_party/thothdock
+	url = https://github.com/Lord1Egypt/ThothDock.git
+[submodule "native/third_party/docker-cli"]
+	path = native/third_party/docker-cli
+	url = https://github.com/docker/cli.git

@@ -1,0 +1,58 @@
+plugins {
+    id 'com.android.library'
+}
+// No Java toolchain is requested on purpose. Each module already fixes the
+// Java level it compiles to through compileOptions, so the toolchain only
+// chose which JDK ran javac -- and pinning it to 17 made the build
+// unsatisfiable on build servers that ship a newer JDK and cannot provision
+// an older one. Debian trixie, which F-Droid builds on, carries no JDK 17 at
+// all. The build now runs on whatever JDK the environment provides.
+
+android {
+    namespace = "jackpal.androidterm.libtermexec"
+
+    enableKotlin = false
+
+    compileSdk = rootProject.ext.compileSdk
+    buildToolsVersion = rootProject.ext.buildToolsVersion
+    ndkVersion = rootProject.ext.ndkVersion
+    defaultConfig {
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+
+        //Major.Minor.Patch
+        versionCode 10100
+        versionName '1.1.0'
+    }
+    lint {
+        targetSdk = rootProject.ext.targetSdkVersion
+    }
+    externalNativeBuild {
+        cmake {
+            path "src/main/cpp/CMakeLists.txt"
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    testOptions {
+        targetSdk = rootProject.ext.targetSdkVersion
+    }
+    productFlavors {
+    }
+    buildTypes {
+        release {
+            minifyEnabled = false
+            // use default file with automatically generated optimization rules/R8 optimizer
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    buildFeatures {
+        aidl = true
+    }
+}
+
+dependencies {
+    implementation libs.annotation
+}

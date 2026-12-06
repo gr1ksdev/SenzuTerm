@@ -1,0 +1,14 @@
+# Packages installed explicitly into the SenzuTerm Rolling (Arch Linux ARM) root filesystem;
+# pacman resolves their dependencies. `base` provides the minimal Arch system, glibc,
+# pacman, archlinux-keyring, coreutils, util-linux, tar, gzip, xz, zstd, etc.
+# `archlinuxarm-keyring` provides the Arch Linux ARM signing keys.
+# `perl` is required by LocalExecHost's execd supervisor, `python` provides /usr/bin/python3
+# for ACP keepers, and `git` supports local worktrees.
+base
+archlinuxarm-keyring
+sudo
+ca-certificates
+curl
+git
+python
+perl

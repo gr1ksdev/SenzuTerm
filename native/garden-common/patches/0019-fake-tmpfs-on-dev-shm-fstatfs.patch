@@ -1,0 +1,74 @@
+Subject: fake TMPFS_MAGIC on fstatfs() and fstatfs64() for /dev/shm
+
+PRoot already rewrites statfs() and statfs64() on /dev/shm to report
+TMPFS_MAGIC (0x01021994), which glibc shm_open()/sem_open() and Python
+multiprocessing check when verifying /dev/shm is tmpfs. Callers using
+fstatfs(dirfd, ...) or fstatfs64(dirfd, ...) on an open descriptor inside
+/dev/shm (such as newer glibc/musl/Python/Rust helpers) would otherwise see
+the underlying Android filesystem magic instead of tmpfs.
+
+Trace PR_fstatfs and PR_fstatfs64 with FILTER_SYSEXIT and resolve the
+open descriptor via readlink_proc_pid_fd(); when it resolves to /dev/shm
+or a path beneath it, write TMPFS_MAGIC into the returned statfs struct.
+
+Upstream: termux/proot @ 7266fb3e8516535682f5a9c8f3a7e70f6506eddb (v5.1.107.92), after patches 0001-0018
+
+diff --git a/src/syscall/exit.c b/src/syscall/exit.c
+index 70f5856..42fae72 100644
+--- a/src/syscall/exit.c
++++ b/src/syscall/exit.c
+@@ -746,6 +746,41 @@ void translate_syscall_exit(Tracee *tracee)
+ 		goto end;
+ 	}
+
++	case PR_fstatfs:
++	case PR_fstatfs64: {
++		/* Possibly fake that /dev/shm is living on tmpfs */
++		char devshm_path[PATH_MAX];
++		char fstatfs_path[PATH_MAX];
++		int fd;
++
++		if (syscall_result != 0) {
++			goto end;
++		}
++
++		if (translate_path(tracee, devshm_path, AT_FDCWD, "/dev/shm", true) < 0) {
++			VERBOSE(tracee, 5, "/dev/shm is not mounted, not changing fstatfs() result");
++			goto end;
++		}
++
++		fd = (int) peek_reg(tracee, ORIGINAL, SYSARG_1);
++		if (readlink_proc_pid_fd(tracee->pid, fd, fstatfs_path) < 0) {
++			VERBOSE(tracee, 5, "fstatfs() exit couldn't read fd path");
++			goto end;
++		}
++
++		Comparison comparison = compare_paths(devshm_path, fstatfs_path);
++		if (comparison == PATHS_ARE_EQUAL || comparison == PATH1_IS_PREFIX) {
++			VERBOSE(tracee, 5, "Updating fstatfs() result to fake tmpfs /dev/shm");
++			word_t stat_addr = peek_reg(tracee, ORIGINAL, syscall_number == PR_fstatfs64 ? SYSARG_3 : SYSARG_2);
++			int write_status = write_data(tracee, stat_addr, "\x94\x19\x02\x01", 4);
++			if (write_status < 0) {
++				VERBOSE(tracee, 5, "Updating fstatfs() result failed");
++			}
++		}
++
++		goto end;
++	}
++
+ 	case PR_statx:
+ 		status = handle_statx_syscall(tracee, false);
+ 		break;
+diff --git a/src/syscall/seccomp.c b/src/syscall/seccomp.c
+index 5959ba8..dc372df 100644
+--- a/src/syscall/seccomp.c
++++ b/src/syscall/seccomp.c
+@@ -358,6 +358,8 @@ static FilteredSysnum proot_sysnums[] = {
+ 	{ PR_fchmodat,		0 },
+ 	{ PR_fchmodat2,		0 },
+ 	{ PR_fchownat,		0 },
++	{ PR_fstatfs,		FILTER_SYSEXIT },
++	{ PR_fstatfs64,		FILTER_SYSEXIT },
+ 	{ PR_fstatat64,		0 },
+ 	{ PR_futimesat,		0 },
+ 	{ PR_getcwd,		FILTER_SYSEXIT },

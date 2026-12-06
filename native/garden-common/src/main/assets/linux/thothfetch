@@ -1,0 +1,429 @@
+#!/bin/bash
+# Lightweight ThothTerm-native welcome; no external commands required.
+#
+# Geometry contract (regression-tested by ThothfetchTest):
+#  - The mark is a fixed 10-column ASCII block, mirror-symmetric about column 4.5.
+#  - Wide lines place their info text at printable column 14 (0-based).
+#  - ANSI color sequences wrap whole fields and never contribute a column.
+#  - No tabs; alignment never depends on trailing whitespace.
+#  - The layout is chosen from the real PTY width, not bash's unexported COLUMNS.
+#
+# The product name comes from /etc/thothterm/edition, which the app writes, and
+# the system name from PRETTY_NAME in /etc/os-release, so an upgrade to a new
+# point release shows up here without an app update. Both files are read as
+# data, never sourced, and stripped of control characters before printing.
+#
+# Colours are the edition's: /etc/thothterm/palette, which the app writes,
+# maps roles to SGR parameters. Nothing here names a colour. Without that file,
+# or with NO_COLOR set, the banner is plain text.
+
+root=${THOTHTERM_GUEST_ROOT-}
+
+primary= secondary= highlight= foreground= muted= reset=
+if [ -z "${NO_COLOR-}" ] && [ -r "$root/etc/thothterm/palette" ]; then
+  while IFS='=' read -r role sgr; do
+    case $sgr in ''|*[!0-9\;]*) continue ;; esac
+    case $role in
+      primary) primary=$'\033['"${sgr}m" ;;
+      secondary) secondary=$'\033['"${sgr}m" ;;
+      highlight) highlight=$'\033['"${sgr}m" ;;
+      foreground) foreground=$'\033['"${sgr}m" ;;
+      muted) muted=$'\033['"${sgr}m" ;;
+      *) continue ;;
+    esac
+    reset=$'\033[0m'
+  done < "$root/etc/thothterm/palette"
+fi
+
+# Printable text only, at most $2 characters.
+clean() {
+  local text=${1//[[:cntrl:]]/}
+  printf '%s' "${text:0:$2}"
+}
+
+edition=
+if [ -r "$root/etc/thothterm/edition" ]; then
+  IFS= read -r edition < "$root/etc/thothterm/edition"
+fi
+[ -n "$edition" ] || edition=SenzuTerm
+
+os=
+if [ -r "$root/etc/os-release" ]; then
+  while IFS= read -r line; do
+    case $line in
+      PRETTY_NAME=*)
+        os=${line#PRETTY_NAME=}
+        case $os in
+          \"*\") os=${os#\"}; os=${os%\"} ;;
+          \'*\') os=${os#\'}; os=${os%\'} ;;
+        esac
+        os=${os//\\\"/\"}; os=${os//\\\\/\\}
+        break ;;
+    esac
+  done < "$root/etc/os-release"
+fi
+[ -n "$os" ] || os=Linux
+
+cols=
+size=$(stty size 2>/dev/null)
+# A new window's shell can start before the app has given the terminal its
+# size, and the kernel then reports "0 0". Wait up to a second for the size.
+if [ "$size" = "0 0" ]; then
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    sleep 0.05 2>/dev/null || break
+    size=$(stty size 2>/dev/null)
+    [ "$size" = "0 0" ] || break
+  done
+fi
+cols=${size##* }
+[ "$cols" = 0 ] && cols=
+case "${cols:-}" in
+  ''|*[!0-9]*) cols=${COLUMNS:-80} ;;
+esac
+case "${cols:-}" in
+  ''|*[!0-9]*) cols=80 ;;
+esac
+
+arch=${HOSTTYPE:-aarch64}
+
+# Full-size logo: `thothfetch --logo` only. It used to appear by itself on 100x64
+# terminals, which on a phone depended on whether the keyboard was showing when a
+# window opened. The art is 95x52 characters in which '@' is the
+# dark background and a space is the brightest glow, so each character is drawn
+# as one coloured cell (graphite, grey T, blues, cyan). Without colours the
+# characters are printed as they are.
+logo=
+[ "${1-}" = --logo ] && logo=1
+
+logo_art() {
+  cat <<'SENZU_LOGO'
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@%@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@%##.-+@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@%###:.  -==%@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@%###::.       ====#@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@%##:.            -=====#@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#:             .:+*#=====#@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#.        ..:####@@@@@====-#@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#.      .###@@@@@@@@@@@%==== #@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#      :#@@@@@@@@@@@@@@@#===  #@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#     .#@@@@@@@@@##@@@@@@*--   %@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@%     .%@@@@@@@@#: #@@@@@@.    :@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#     #@@@@@@@#: .#@@@@@@#     #@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@.    :@@@@@%#.  :@@@@@@@%.    .@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#  .##@@@%#:   .#@@@@@@@@:     #@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@###@@@@#:.   .#@@@@@@@@%.     #@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#:.     #%@@@@@@@%#      #@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@%#:.     .#@@@@@@@##:       #@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@##:        .#####::..        :%@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@##.                          .##@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@%#.                         .:##@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@#:            ..::::::::#####%@@@@@##:#@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@%:         .:##%@@@@@@@@@@@@@@@@###:.    :%@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@#.        :#%@@@@@@@@@@@@@@@@@@@@#:        .#@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@#        :#@@@@@@@@@@@@@@@@@@@@@@@@@%#        #@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@:       :#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@%:       :@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@#       #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#       #@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@#       #@@@@@@%##%@@@@@@@@@@@@@@@@@@@@@@@@@#       #@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@%.      #@@@@@@#    :%@@@@@@@@@@@@@@@@@@@@@@@@#      .%@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@#      .@@@@@@@%:     #@@@@@@@@@@@@@@@@@@@@@@@@:      #@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@.      #@@@@@@@@@#.    .#@@@@@@@@@@@@@@@@@@@@@@#      .@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@%      .%@@@@@@@@@@@#     :#@@@@@@@@@@@@@@@@@@@@@.      %@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@#      .@@@@@@@@@@@@@@#     #@@@@@@@@@@@@@@@@@@@@.      #@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@#      .@@@@@@@@@@@@@#:     #@@@@@@@@@@@@@@@@@@@@.      #@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@%       %@@@@@@@@@@%:     :%@@@@@@@@@@@@@@@@@@@@%       %@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@.      #@@@@@@@@@#     :#@@@%%%%%%%%%%@@@@@@@@@#      .@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@#      .@@@@@@@%.    .#@@@#...........:%@@@@@@@.      #@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@.      :@@@@@@%.  .#@@@@@#            #@@@@@@#      .@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@#       #@@@@@@@##@@@@@@@@%##########%@@@@@@#       #@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@#       :@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@:       #@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@#       .#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#.       #@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@#        :#@@@@@@@@@@@@@@@@@@@@@@@@@#:        #@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@#.        .##@@@@@@@@@@@@@@@@@@@##.        .#@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@#.         .:###%@@@@@@@%%##:.         .#@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#.            ...:::...            .#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#:.                            :#@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@%#:.                     .:#%@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@%##::..       ..::##%@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@%%%#%%%@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+SENZU_LOGO
+}
+
+render_logo() {
+  local line cell out code last i
+  while IFS= read -r line; do
+    if [ -z "$reset" ]; then printf '%s\n' "$line"; continue; fi
+    out= last=
+    for ((i = 0; i < ${#line}; i++)); do
+      case ${line:i:1} in
+        '@') code=233 ;; '%') code=236 ;; '#') code=240 ;; '*') code=29 ;; '+') code=36 ;;
+        '=') code=42 ;; '-') code=78 ;; ':') code=246 ;; '.') code=252 ;; *) code=255 ;;
+      esac
+      [ "$code" = "$last" ] || out+=$'\033[48;5;'"${code}m"
+      out+=' ' last=$code
+    done
+    printf '%s\n' "${out}${reset}"
+  done < <(logo_art)
+}
+
+# SenzuDock builds bind the Docker CLI at /usr/local/bin/docker; only then
+# does the banner describe the engine. Nothing is run here: the socket exists
+# only while the daemon serves it, so its presence is the live state.
+dock=
+if [ -e "$root/usr/local/bin/docker" ]; then
+  dock=1
+  engine=Offline
+  [ -S "$root/run/thothdock/thothdock.sock" ] && engine=SenzuDock
+fi
+
+if [ -n "$logo" ]; then
+  edition=$(clean "$edition" 30)
+  os=$(clean "$os" 40)
+  m=$muted
+  render_logo
+  printf '\n%s\n' "${highlight}${edition}${reset}  ${foreground}SenzuTerm Container Runtime${reset}"
+  printf '%s\n' "${m}Guest         ${reset}${foreground}${os}${reset}"
+  printf '%s\n' "${m}Architecture  ${reset}${foreground}$(clean "$arch" 16)${reset}"
+  [ -n "$dock" ] && printf '%s\n' "${m}Engine        ${reset}${foreground}${engine}${reset}"
+  exit 0
+fi
+
+# ThothDock banners: the owner's compact (8 rows) and wide (11 rows) designs,
+# characters exactly as supplied except that the shared left indent is trimmed.
+# The layout is chosen from the measured terminal width (ThothfetchTest):
+#   cols < 62   compact art stacked above the info
+#   62..79      compact art beside the info (a 63-column phone terminal)
+#   >= 80       wide art beside the info
+# The full 95x52 logo (--logo) is never chosen by size.
+compact_art=(
+  '          _/|'
+  '       .-/ /|'
+  '   .--'"'"' /_/'"'"'-.'
+  '  /   ____    \'
+  ' |    >_       |'
+  '  \___________/'
+  '   '"'"'---------'"'"''
+  '    SenzuDock'
+)
+compact_w=17
+wide_art=(
+  '             _.._'
+  '          .-'"'"'  //|'
+  '         /   // /'
+  '      .-'"'"'--'"'"''"'"'--'"'"''
+  '    .'"'"'   ____   '"'"'.'
+  '   /    >_        \'
+  '  |                |'
+  '   \              /'
+  '    '"'"'.__________.'"'"''
+  '      '"'"'--------'"'"''
+  '       SenzuDock'
+)
+wide_w=24
+
+# Logo-derived banners: the SenzuTerm icon converted to braille cells (2x4 dots)
+# in 256 colours (Matcha & Washi). Each row is padded to its width.
+#   logo_s  22 columns x 11 rows   beside the info on 62..109 columns (phones)
+#   logo_m  30 columns x 15 rows   above the info under 62 columns
+#   logo_l  60 columns x 30 rows   beside the info on 110+ columns (desktops)
+logo_s=(
+  $'               \e[38;5;255m⣀\e[0m\e[38;5;78m⣄\e[0m     '
+  $'          \e[38;5;255m⢀⣴⣶⡾⠿\e[0m\e[38;5;78m⢿⣿\e[0m     '
+  $'         \e[38;5;255m⢰⣿⠋⢀\e[0m\e[38;5;253m⡤\e[0m \e[38;5;78m⣼\e[0m\e[38;5;255m⡟\e[0m     '
+  $'         \e[38;5;255m⢛⣡⡶⠋⢀⣰⡿⠃\e[0m     '
+  $'      \e[38;5;255m⢀⣴⣾⣿⠿⠿⠿⠿⢋⡁\e[0m      '
+  $'     \e[38;5;255m⣰⣿⠟⠁\e[0m    \e[38;5;253m⠈\e[0m\e[38;5;255m⠻⣿⣆\e[0m     '
+  $'    \e[38;5;255m⢰⣿⡏\e[0m \e[38;5;255m⠺⣷⡄\e[0m    \e[38;5;255m⢹⣿⡆\e[0m    '
+  $'    \e[38;5;255m⢸⣿\e[0m\e[38;5;253m⡇\e[0m \e[38;5;255m⢀⣾⠟⣀\e[0m\e[38;5;253m⣀\e[0m\e[38;5;255m⡀\e[0m \e[38;5;253m⢸\e[0m\e[38;5;255m⣿⡇\e[0m    '
+  $'     \e[38;5;255m⢿⣷⡄⠉⠁\e[0m\e[38;5;253m⠈\e[0m\e[38;5;255m⠉⠉⠉⢠⣾⡿\e[0m     '
+  $'      \e[38;5;255m⠛⢿⣷⣦⣤⣤⣴⣾⡿⠟\e[0m      '
+  $'        \e[38;5;255m⠈⠉⠛⠛⠉⠁\e[0m        '
+)
+logo_s_w=22
+logo_m=(
+  $'                      \e[38;5;78m⡀\e[0m       '
+  $'                \e[38;5;255m⣀⣠⣤⣴⣶\e[0m\e[38;5;78m⣿⣿\e[0m       '
+  $'             \e[38;5;253m⢀\e[0m\e[38;5;255m⣴⣿⡿⠟⠛⠋\e[0m\e[38;5;78m⠉\e[0m\e[38;5;42m⣿\e[0m\e[38;5;78m⣿\e[0m       '
+  $'            \e[38;5;253m⢀\e[0m\e[38;5;255m⣾⡿⠁\e[0m \e[38;5;255m⢀⡴\e[0m \e[38;5;253m⢀\e[0m\e[38;5;78m⣿\e[0m\e[38;5;255m⡟\e[0m       '
+  $'            \e[38;5;255m⠸⠟⢁⣤⡾⠋\e[0m \e[38;5;253m⢀\e[0m\e[38;5;255m⣼⣿\e[0m\e[38;5;253m⠃\e[0m       '
+  $'           \e[38;5;255m⣠⣴⣾⣿⣯⣤⣤⣶⣿⡿⠃\e[0m        '
+  $'        \e[38;5;255m⢀⣴⣿⣿⠿⠿⠛⠛⠛⠛⢋⣡⣤⡀\e[0m        '
+  $'       \e[38;5;255m⣰⣿⣿⠋⠁\e[0m      \e[38;5;253m⠈\e[0m\e[38;5;255m⠙⣿⣿⣆\e[0m       '
+  $'      \e[38;5;255m⢰⣿⣿\e[0m\e[38;5;253m⠁\e[0m \e[38;5;255m⢴⣦⡀\e[0m      \e[38;5;253m⠈\e[0m\e[38;5;255m⣿⣿⡆\e[0m      '
+  $'      \e[38;5;255m⣾⣿⡇\e[0m   \e[38;5;255m⠙⣿⣦\e[0m      \e[38;5;255m⢸⣿⣷\e[0m      '
+  $'      \e[38;5;255m⢻⣿⣧\e[0m  \e[38;5;255m⣠⣾⡿\e[0m\e[38;5;253m⢋\e[0m\e[38;5;255m⣠\e[0m\e[38;5;253m⣤⣤\e[0m\e[38;5;255m⣀\e[0m  \e[38;5;255m⣼⣿⡟\e[0m      '
+  $'      \e[38;5;255m⠈⣿⣿⣆\e[0m \e[38;5;255m⠈⠉\e[0m \e[38;5;253m⠈\e[0m\e[38;5;255m⠙\e[0m\e[38;5;253m⠛⠛\e[0m\e[38;5;255m⠁\e[0m \e[38;5;255m⣰⣿⣿\e[0m\e[38;5;253m⠁\e[0m      '
+  $'       \e[38;5;253m⠈\e[0m\e[38;5;255m⢻⣿⣷⣤⣀\e[0m    \e[38;5;255m⣀⣤⣾⣿⡿⠁\e[0m       '
+  $'         \e[38;5;253m⠉\e[0m\e[38;5;255m⠻⢿⣿⣿⣿⣿⣿⣿⡿⠟⠉\e[0m         '
+  $'             \e[38;5;253m⠈⠉⠉⠉\e[0m             '
+)
+logo_m_w=30
+logo_l=(
+  $'                                                            '
+  $'                                           \e[38;5;253m⢀⣠\e[0m\e[38;5;42m⡀\e[0m              '
+  $'                                      \e[38;5;253m⢀⣀\e[0m\e[38;5;255m⣤⣴⣾⣿\e[0m\e[38;5;78m⣿\e[0m\e[38;5;42m⡇\e[0m              '
+  $'                               \e[38;5;188m⢀\e[0m\e[38;5;255m⣀⣤⣴⣶⣾⣿⣿⣿⣿⣿\e[0m\e[38;5;78m⣿\e[0m\e[38;5;42m⣿⣿⣿\e[0m              '
+  $'                            \e[38;5;188m⢀\e[0m\e[38;5;253m⣤\e[0m\e[38;5;255m⣾⣿⣿⣿⣿⣿⣿⣿⠿\e[0m\e[38;5;253m⠿\e[0m\e[38;5;78m⠛\e[0m\e[38;5;42m⠋⣿\e[0m\e[38;5;78m⣿\e[0m\e[38;5;42m⣿\e[0m\e[38;5;78m⣿\e[0m              '
+  $'                           \e[38;5;255m⣠⣿⣿⣿⣿⠿⠛⠉\e[0m\e[38;5;253m⠁\e[0m      \e[38;5;42m⣿\e[0m\e[38;5;78m⣿⣿\e[0m\e[38;5;253m⣿\e[0m              '
+  $'                          \e[38;5;253m⣼\e[0m\e[38;5;255m⣿⣿⣿⠟\e[0m\e[38;5;253m⠁\e[0m    \e[38;5;253m⢀\e[0m\e[38;5;255m⣀\e[0m    \e[38;5;78m⣿⣿\e[0m\e[38;5;255m⣿⡏\e[0m              '
+  $'                         \e[38;5;253m⢰\e[0m\e[38;5;255m⣿⣿⣿\e[0m\e[38;5;253m⠏\e[0m    \e[38;5;255m⢀⣴⡿\e[0m\e[38;5;253m⠃\e[0m   \e[38;5;253m⢸\e[0m\e[38;5;255m⣿⣿⣿\e[0m\e[38;5;188m⠇\e[0m              '
+  $'                         \e[38;5;255m⣾⣿⣿⠟\e[0m  \e[38;5;253m⢀\e[0m\e[38;5;255m⣠⣾⣿⠟\e[0m\e[38;5;188m⠁\e[0m   \e[38;5;253m⢀\e[0m\e[38;5;255m⣿⣿⣿⡟\e[0m               '
+  $'                         \e[38;5;255m⠛⠉\e[0m \e[38;5;253m⢀\e[0m\e[38;5;255m⣠⣶⣿⣿⠟⠁\e[0m    \e[38;5;253m⣠\e[0m\e[38;5;255m⣾⣿⣿⡿\e[0m\e[38;5;253m⠁\e[0m               '
+  $'                         \e[38;5;253m⣀\e[0m\e[38;5;255m⣤⣾⣿⣿⣿⠟⠁\e[0m   \e[38;5;253m⣀\e[0m\e[38;5;255m⣤⣾⣿⣿⣿⡟\e[0m\e[38;5;253m⠁\e[0m                '
+  $'                     \e[38;5;253m⢀\e[0m\e[38;5;255m⣤⣶⣿⣿⣿⣿⣿⣿\e[0m\e[38;5;253m⣷\e[0m\e[38;5;255m⣶⣶⣶⣿⣿⣿⣿⣿⣿⠿\e[0m\e[38;5;253m⠋\e[0m                  '
+  $'                  \e[38;5;253m⢀\e[0m\e[38;5;255m⣤⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠿⠛⠋\e[0m\e[38;5;253m⠁\e[0m \e[38;5;253m⡀\e[0m                  '
+  $'                \e[38;5;253m⢀\e[0m\e[38;5;255m⣴⣿⣿⣿⣿⣿⣿⠿⠛⠉\e[0m\e[38;5;253m⠉\e[0m\e[38;5;188m⠉\e[0m       \e[38;5;188m⢀\e[0m\e[38;5;255m⣠⣤⣶⣿⣿⣦\e[0m\e[38;5;253m⡀\e[0m                '
+  $'               \e[38;5;255m⣠⣿⣿⣿⣿⣿⠟⠉\e[0m              \e[38;5;255m⠉⠻⣿⣿⣿⣿⣿⣄\e[0m               '
+  $'              \e[38;5;255m⣰⣿⣿⣿⣿⡟\e[0m\e[38;5;253m⠁\e[0m                  \e[38;5;253m⠈\e[0m\e[38;5;255m⢻⣿⣿⣿⣿⣆\e[0m              '
+  $'             \e[38;5;255m⢰⣿⣿⣿⣿⠏\e[0m   \e[38;5;188m⢀\e[0m\e[38;5;255m⣤⣤\e[0m\e[38;5;253m⡀\e[0m               \e[38;5;255m⠹⣿⣿⣿⣿\e[0m\e[38;5;253m⣆\e[0m             '
+  $'            \e[38;5;253m⢀\e[0m\e[38;5;255m⣿⣿⣿⣿\e[0m\e[38;5;253m⡟\e[0m    \e[38;5;253m⠸\e[0m\e[38;5;255m⣿⣿⣿⣦\e[0m\e[38;5;253m⡀\e[0m              \e[38;5;253m⢻\e[0m\e[38;5;255m⣿⣿⣿⣿\e[0m\e[38;5;253m⡀\e[0m            '
+  $'            \e[38;5;253m⢸\e[0m\e[38;5;255m⣿⣿⣿⣿\e[0m\e[38;5;253m⠃\e[0m     \e[38;5;253m⠈\e[0m\e[38;5;255m⠻⣿⣿⣿⣦\e[0m\e[38;5;188m⡀\e[0m            \e[38;5;188m⠘\e[0m\e[38;5;255m⣿⣿⣿⣿\e[0m\e[38;5;253m⡇\e[0m            '
+  $'            \e[38;5;255m⢸⣿⣿⣿⣿\e[0m        \e[38;5;188m⠈\e[0m\e[38;5;255m⣻⣿⣿⣿\e[0m             \e[38;5;255m⣿⣿⣿⣿\e[0m\e[38;5;253m⡇\e[0m            '
+  $'            \e[38;5;253m⢸\e[0m\e[38;5;255m⣿⣿⣿⣿\e[0m\e[38;5;188m⡀\e[0m      \e[38;5;255m⣠⣾⣿⣿⠟\e[0m\e[38;5;253m⠁\e[0m            \e[38;5;188m⢀\e[0m\e[38;5;255m⣿⣿⣿⣿\e[0m\e[38;5;253m⡇\e[0m            '
+  $'            \e[38;5;253m⠈\e[0m\e[38;5;255m⣿⣿⣿⣿⣇\e[0m    \e[38;5;253m⢠\e[0m\e[38;5;255m⣾⣿⣿⡟⠁\e[0m \e[38;5;253m⣠\e[0m\e[38;5;255m⣶⣶⣶⣶⣶⣶⣶\e[0m\e[38;5;253m⡄\e[0m    \e[38;5;253m⣸\e[0m\e[38;5;255m⣿⣿⣿⣿\e[0m\e[38;5;253m⠁\e[0m            '
+  $'             \e[38;5;253m⢹\e[0m\e[38;5;255m⣿⣿⣿⣿\e[0m\e[38;5;253m⣆\e[0m   \e[38;5;253m⠈\e[0m\e[38;5;255m⠻⠟\e[0m\e[38;5;253m⠋\e[0m   \e[38;5;255m⠘⠿⠿⠿⠿⠿⠿⠟\e[0m\e[38;5;253m⠃\e[0m   \e[38;5;253m⣰\e[0m\e[38;5;255m⣿⣿⣿⣿\e[0m\e[38;5;253m⡏\e[0m             '
+  $'              \e[38;5;255m⢻⣿⣿⣿⣿⣦\e[0m\e[38;5;253m⡀\e[0m                  \e[38;5;253m⢀\e[0m\e[38;5;255m⣴⣿⣿⣿⣿\e[0m\e[38;5;253m⡟\e[0m              '
+  $'               \e[38;5;255m⠹⣿⣿⣿⣿⣿⣦\e[0m\e[38;5;253m⡀\e[0m              \e[38;5;253m⢀\e[0m\e[38;5;255m⣴⣿⣿⣿⣿⣿⠏\e[0m               '
+  $'                \e[38;5;255m⠈⢻⣿⣿⣿⣿⣿⣷⣦⣄\e[0m\e[38;5;253m⣀\e[0m      \e[38;5;253m⣀⣠\e[0m\e[38;5;255m⣴⣾⣿⣿⣿⣿⣿\e[0m\e[38;5;253m⡿\e[0m\e[38;5;255m⠁\e[0m                '
+  $'                  \e[38;5;255m⠈⠻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠟⠁\e[0m                  '
+  $'                     \e[38;5;253m⠉\e[0m\e[38;5;255m⠛⠿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠛⠉\e[0m                     '
+  $'                          \e[38;5;253m⠉\e[0m\e[38;5;255m⠉⠉\e[0m\e[38;5;253m⠛⠛\e[0m\e[38;5;255m⠉⠉\e[0m\e[38;5;253m⠉\e[0m\e[38;5;188m⠁\e[0m                         '
+  $'                                                            '
+)
+logo_l_w=60
+
+# show_logo ART WIDTH LAYOUT START LABEL_WIDTH: print a logo banner with the info.
+show_logo() {
+  local -n art=$1
+  local w=$2 layout=$3 start=$4 lw=$5 i n=${#art[@]} m=$muted j
+  local label_arch='Architecture' label_api='Docker API'
+  if [ "$lw" -lt 12 ]; then label_arch=Arch; label_api=API; fi
+  local info=(
+    "${highlight}${edition}${reset}"
+    "${foreground}SenzuTerm Container Runtime${reset}"
+    ""
+    "${m}$(printf '%-*s' "$lw" Guest)${reset}${foreground}${os}${reset}"
+    "${m}$(printf '%-*s' "$lw" "$label_arch")${reset}${foreground}$(clean "$arch" 16)${reset}"
+    "${m}$(printf '%-*s' "$lw" Shell)${reset}${foreground}Bash${reset}"
+    "${m}$(printf '%-*s' "$lw" Engine)${reset}${foreground}${engine}${reset}"
+    "${m}$(printf '%-*s' "$lw" "$label_api")${reset}${foreground}1.41${reset}"
+    "${m}$(printf '%-*s' "$lw" Runtime)${reset}${foreground}Garden PRoot${reset}"
+  )
+  if [ "$layout" = stacked ]; then
+    for ((i = 0; i < n; i++)); do printf '%s\n' "${art[i]}"; done
+    printf '\n%s\n%s\n%s\n' "${info[0]}" "${foreground}${os}${reset}" "${m}Engine ${reset}${foreground}${engine}${reset}"
+    return
+  fi
+  local total=$n
+  [ $((start + ${#info[@]})) -gt "$total" ] && total=$((start + ${#info[@]}))
+  for ((i = 0; i < total; i++)); do
+    if [ "$i" -lt "$n" ]; then printf '%s' "${art[i]}"; else printf '%*s' "$w" ''; fi
+    j=$((i - start))
+    if [ "$j" -ge 0 ] && [ "$j" -lt ${#info[@]} ] && [ -n "${info[j]}" ]; then printf '  %s' "${info[j]}"; fi
+    printf '\n'
+  done
+}
+
+# paint ROW: colours one art row by character role; spaces stay uncoloured.
+paint() {
+  local row=$1 out= c col i
+  if [ -z "$reset" ]; then printf '%s' "$row"; return; fi
+  for ((i = 0; i < ${#row}; i++)); do
+    c=${row:i:1}
+    case $c in
+      ' ') out+=' '; continue ;;
+      '['|']') col=$secondary ;;
+      '^'|'o'|'>'|'('|')'|'V'|'.'|'-'|'D'|'c'|'k') col=$primary ;;
+      [A-Z]) col=$foreground ;;
+      *) col=$muted ;;
+    esac
+    out+="$col$c"
+  done
+  printf '%s' "${out}${reset}"
+}
+
+# show_banner ART_NAME WIDTH LAYOUT: layout side (info beside the art) or stacked.
+show_banner() {
+  local -n art=$1
+  local w=$2 layout=$3 i n=${#art[@]} row info
+  local m=$muted
+  info=(
+    "${highlight}${edition}${reset}"
+    "${foreground}SenzuTerm Container Runtime${reset}"
+    ""
+    "${m}Guest         ${reset}${foreground}${os}${reset}"
+    "${m}Architecture  ${reset}${foreground}$(clean "$arch" 16)${reset}"
+    "${m}Shell         ${reset}${foreground}Bash${reset}"
+    "${m}Engine        ${reset}${foreground}${engine}${reset}"
+    "${m}Docker API    ${reset}${foreground}1.41${reset}"
+    "${m}Runtime       ${reset}${foreground}Garden PRoot${reset}"
+  )
+  if [ "$layout" = stacked ]; then
+    for ((i = 0; i < n; i++)); do paint "${art[i]}"; printf '\n'; done
+    printf '\n'
+    printf '%s\n' "${info[0]}"
+    printf '%s\n' "${foreground}${os}${reset}"
+    printf '%s\n' "${m}Engine ${reset}${foreground}${engine}${reset}"
+    return
+  fi
+  local total=$n
+  [ ${#info[@]} -gt "$total" ] && total=${#info[@]}
+  for ((i = 0; i < total; i++)); do
+    if [ "$i" -lt "$n" ]; then
+      row=$(printf '%-*s' "$w" "${art[i]}")
+    else
+      row=$(printf '%*s' "$w" '')
+    fi
+    paint "$row"
+    if [ -n "${info[i]-}" ]; then printf '  %s' "${info[i]}"; fi
+    printf '\n'
+  done
+}
+
+if [ -n "$dock" ] && [ "$cols" -ge 20 ]; then
+  limit=30
+  [ "$cols" -lt 30 ] && limit=$cols
+  edition=$(clean "$edition" "$limit")
+  os=$(clean "$os" "$((limit > 28 ? 28 : limit))")
+  if [ -n "$reset" ] && [ "$cols" -ge 32 ]; then
+    # Colours available: the logo-derived braille banners.
+    if [ "$cols" -ge 110 ]; then show_logo logo_l "$logo_l_w" side 10 14
+    elif [ "$cols" -ge 62 ]; then show_logo logo_s "$logo_s_w" side 1 8
+    else show_logo logo_m "$logo_m_w" stacked 0 13
+    fi
+  elif [ "$cols" -ge 80 ]; then show_banner wide_art "$wide_w" side
+  elif [ "$cols" -ge 62 ]; then show_banner compact_art "$compact_w" side
+  else show_banner compact_art "$compact_w" stacked
+  fi
+elif [ "$cols" -lt 44 ]; then
+  edition=$(clean "$edition" "$cols")
+  os=$(clean "$os" "$cols")
+  printf '%s\n' "${primary}    /\\${reset}"
+  printf '%s\n' "${primary} __/  \\__${reset}"
+  printf '%s\n' "${secondary}/  \\  /  \\${reset}"
+  printf '%s\n' "${secondary}\\   \\/   /${reset}"
+  printf '%s\n' "${primary} \\  /\\  /${reset}"
+  printf '%s\n' "${primary}    \\/${reset}"
+  printf '%s\n' "${secondary}    >_${reset}"
+  printf '\n'
+  printf '%s\n' "${highlight}${edition}${reset}"
+  printf '%s\n' "${foreground}${os}${reset}"
+  printf '%s\n' "${muted}User  ${reset}${foreground}senzu${reset}"
+  printf '%s\n' "${muted}Home  ${reset}${foreground}/home/senzu${reset}"
+  if [ -n "$dock" ]; then
+    printf '%s\n' "${muted}Engine ${reset}${foreground}${engine}${reset}"
+  fi
+else
+  edition=$(clean "$edition" 30)
+  os=$(clean "$os" 30)
+  printf '%s\n' "${primary}    /\\${reset}        ${highlight}${edition}${reset}"
+  printf '%s\n' "${primary} __/  \\__${reset}     ${foreground}${os}${reset}"
+  printf '%s\n' "${secondary}/  \\  /  \\${reset}    ${muted}Architecture  ${reset}${foreground}$(clean "$arch" 16)${reset}"
+  printf '%s\n' "${secondary}\\   \\/   /${reset}    ${muted}Shell         ${reset}${foreground}Bash${reset}"
+  printf '%s\n' "${primary} \\  /\\  /${reset}     ${muted}Home          ${reset}${foreground}/home/senzu${reset}"
+  printf '%s\n' "${primary}    \\/${reset}        ${muted}User          ${reset}${foreground}senzu${reset}"
+  printf '%s\n' "${secondary}    >_${reset}"
+fi

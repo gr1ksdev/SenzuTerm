@@ -1,0 +1,246 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+
+import '../../../data/models/remote_file.dart';
+import '../../../data/services/remote_files.dart';
+
+import 'package:senzu_term/ui/core/kit.dart';
+
+import 'file_format.dart';
+import 'photo_thumbs.dart';
+
+/// A folder's pictures as a grid of square thumbnails: three columns, a 2 dp
+/// gap, each picture centre-cropped.
+///
+/// A sliver, so a `CustomScrollView` can hold it among other slivers. Only the
+/// tiles near the screen exist, and each asks [thumbs] for its picture when it
+/// is built and lets go when it is scrolled away, which is what stops the
+/// reads of tiles nobody sees. [entries] are the pictures in display order
+/// (see `photoEntries`); [onOpen] hears the index of the tile tapped.
+class PhotoGrid extends StatelessWidget {
+  const PhotoGrid({super.key, required this.files, required this.entries, required this.onOpen, this.thumbs});
+
+  /// Tiles per row.
+  static const columns = 3;
+
+  /// Space between tiles, in both directions.
+  static const gap = 2.0;
+
+  final RemoteFiles files;
+  final List<RemoteEntry> entries;
+  final ValueChanged<int> onOpen;
+
+  /// Defaults to [PhotoThumbs.shared].
+  final PhotoThumbs? thumbs;
+
+  @override
+  Widget build(BuildContext context) {
+    final cache = thumbs ?? PhotoThumbs.shared;
+    return SliverGrid.builder(
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: columns,
+        mainAxisSpacing: gap,
+        crossAxisSpacing: gap,
+      ),
+      itemCount: entries.length,
+      // A tile scrolled away is released at once; its picture stays in the
+      // cache, not in the widget tree.
+      addAutomaticKeepAlives: false,
+      itemBuilder: (context, i) => _PhotoTile(
+        key: ValueKey(entries[i].path),
+        files: files,
+        entry: entries[i],
+        thumbs: cache,
+        onTap: () => onOpen(i),
+      ),
+    );
+  }
+}
+
+class _PhotoTile extends StatelessWidget {
+  const _PhotoTile({super.key, required this.files, required this.entry, required this.thumbs, required this.onTap});
+
+  final RemoteFiles files;
+  final RemoteEntry entry;
+  final PhotoThumbs thumbs;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final e = entry;
+    final size = formatBytes(e.size);
+    return PressBuilder(
+      onTap: onTap,
+      haptic: true,
+      // The name is only ever read out, never drawn: it can be any length.
+      semanticLabel: '${e.name}, $size',
+      builder: (context, pressed) => PhotoThumbFace(files: files, entry: e, thumbs: thumbs, pressed: pressed),
+    );
+  }
+}
+
+/// What a picture's tile draws: its thumbnail centre-cropped to the space it
+/// is given (which it fills), on a quiet fill with a glyph while the picture
+/// is on its way, and again for one too big to fetch or that could not be
+/// read. It holds the picture's entry in [thumbs] while it is built and lets
+/// go when it goes, so a tile nobody builds reads nothing and one that leaves
+/// the screen gives its read up. Used by the folder grid and by the session's
+/// Made sheet.
+class PhotoThumbFace extends StatefulWidget {
+  const PhotoThumbFace({
+    super.key,
+    required this.files,
+    required this.entry,
+    required this.thumbs,
+    this.pressed = false,
+  });
+
+  final RemoteFiles files;
+  final RemoteEntry entry;
+  final PhotoThumbs thumbs;
+
+  /// A soft wash over the picture while a finger is on it.
+  final bool pressed;
+
+  @override
+  State<PhotoThumbFace> createState() => _PhotoThumbFaceState();
+}
+
+class _PhotoThumbFaceState extends State<PhotoThumbFace> with SingleTickerProviderStateMixin {
+  late ThumbEntry _held;
+  late ThumbPhase _seen;
+
+  /// Fades a picture in over its placeholder, once, when it arrives while the
+  /// tile is on screen. Null at rest (and for pictures already cached).
+  AnimationController? _fade;
+
+  @override
+  void initState() {
+    super.initState();
+    _hold();
+  }
+
+  void _hold() {
+    _held = widget.thumbs.acquire(widget.files, widget.entry)..addListener(_changed);
+    _seen = _held.phase;
+  }
+
+  void _let() {
+    _held.removeListener(_changed);
+    widget.thumbs.release(_held);
+  }
+
+  @override
+  void didUpdateWidget(PhotoThumbFace old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.thumbs, widget.thumbs) || !_held.matches(widget.entry) || !identical(old.files, widget.files)) {
+      // The listing changed under this tile (a refresh found a new size or
+      // time): its old thumbnail is not this picture's.
+      final fresh = widget.thumbs.acquire(widget.files, widget.entry);
+      _held.removeListener(_changed);
+      old.thumbs.release(_held);
+      _held = fresh..addListener(_changed);
+      _seen = _held.phase;
+      _fade?.dispose();
+      _fade = null;
+    }
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    final arrived = _seen != ThumbPhase.ready && _held.phase == ThumbPhase.ready;
+    _seen = _held.phase;
+    if (arrived && !Motion.reduced(context)) {
+      _fade?.dispose();
+      _fade = AnimationController(vsync: this, duration: Motion.fade)
+        ..addStatusListener((status) {
+          if (status == AnimationStatus.completed && mounted) {
+            setState(() {
+              _fade?.dispose();
+              _fade = null;
+            });
+          }
+        })
+        ..forward();
+    }
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _fade?.dispose();
+    _let();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    final e = widget.entry;
+    final size = formatBytes(e.size);
+    final phase = _held.phase;
+    final image = phase == ThumbPhase.ready ? _held.image : null;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(
+          color: ds.fill,
+          child: switch (phase) {
+            ThumbPhase.tooBig => _Note(icon: HerdrIcons.picture, text: e.size == null ? null : size),
+            ThumbPhase.failed => const _Note(icon: HerdrIcons.pictureOff),
+            _ => image == null ? const _Note(icon: HerdrIcons.picture, faint: true) : null,
+          },
+        ),
+        if (image != null)
+          _fade == null ? _Picture(image) : FadeTransition(opacity: Motion.curved(_fade!), child: _Picture(image)),
+        if (widget.pressed) ColoredBox(color: ds.pressTint),
+      ],
+    );
+  }
+}
+
+/// The thumbnail, centre-cropped to the tile. Hands the render object its own
+/// clone: it disposes what it is given, the cache keeps the original.
+class _Picture extends StatelessWidget {
+  const _Picture(this.image);
+
+  final ui.Image image;
+
+  @override
+  Widget build(BuildContext context) =>
+      RawImage(image: image.clone(), fit: BoxFit.cover, filterQuality: FilterQuality.medium);
+}
+
+/// A glyph (and a size) on a quiet tile: a picture on its way, one too big to
+/// fetch for a thumbnail, or one that could not be read.
+class _Note extends StatelessWidget {
+  const _Note({required this.icon, this.text, this.faint = false});
+
+  final IconData icon;
+  final String? text;
+  final bool faint;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(Gap.xs),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: IconSize.empty, color: faint ? ds.faint : ds.textMuted),
+            if (text != null) ...[
+              const SizedBox(height: Gap.xs),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(text!, maxLines: 1, style: Type.caption.copyWith(color: ds.textMuted)),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

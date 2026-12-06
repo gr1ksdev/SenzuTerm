@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Minimal dpkg-deb shim for staging ThothDock Engine Guard .deb packages on hosts without dpkg-deb."""
+
+import io
+import os
+import stat
+import sys
+import tarfile
+
+
+def _ar_entry(name: str, data: bytes, mtime: int) -> bytes:
+    if len(name) > 16:
+        raise ValueError(f"ar member name too long: {name}")
+    header = (
+        f"{name:<16}"
+        f"{mtime:<12}"
+        f"{0:<6}"
+        f"{0:<6}"
+        f"{'100644':<8}"
+        f"{len(data):<10}"
+        f"`\n"
+    ).encode("ascii")
+    assert len(header) == 60
+    pad = b"\n" if (len(data) % 2) == 1 else b""
+    return header + data + pad
+
+
+def _build_tar(root_dir: str, mtime: int, skip_top_name: str | None = None) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.USTAR_FORMAT) as tf:
+        def add_dir_entry(arcname: str, fs_path: str) -> None:
+            st = os.lstat(fs_path)
+            ti = tarfile.TarInfo(arcname)
+            ti.type = tarfile.DIRTYPE
+            ti.mode = stat.S_IMODE(st.st_mode)
+            ti.uid = 0
+            ti.gid = 0
+            ti.uname = "root"
+            ti.gname = "root"
+            ti.mtime = mtime
+            tf.addfile(ti)
+
+        add_dir_entry("./", root_dir)
+
+        for current_root, dirs, files in os.walk(root_dir, followlinks=False):
+            rel_dir = os.path.relpath(current_root, root_dir)
+            if rel_dir == "." and skip_top_name in dirs:
+                dirs.remove(skip_top_name)
+            dirs.sort()
+            files.sort()
+            for d in dirs:
+                fs_p = os.path.join(current_root, d)
+                rel_p = os.path.relpath(fs_p, root_dir).replace(os.sep, "/")
+                add_dir_entry(f"./{rel_p}/", fs_p)
+            for f in files:
+                fs_p = os.path.join(current_root, f)
+                rel_p = os.path.relpath(fs_p, root_dir).replace(os.sep, "/")
+                st = os.lstat(fs_p)
+                ti = tarfile.TarInfo(f"./{rel_p}")
+                ti.uid = 0
+                ti.gid = 0
+                ti.uname = "root"
+                ti.gname = "root"
+                ti.mtime = mtime
+                if stat.S_ISLNK(st.st_mode):
+                    ti.type = tarfile.SYMTYPE
+                    ti.linkname = os.readlink(fs_p)
+                    ti.mode = 0o777
+                    tf.addfile(ti)
+                else:
+                    ti.type = tarfile.REGTYPE
+                    ti.mode = stat.S_IMODE(st.st_mode)
+                    ti.size = st.st_size
+                    with open(fs_p, "rb") as fp:
+                        tf.addfile(ti, fp)
+    return buf.getvalue()
+
+
+def cmd_build(src_dir: str, out_deb: str) -> int:
+    debian_dir = os.path.join(src_dir, "DEBIAN")
+    control_path = os.path.join(debian_dir, "control")
+    if not os.path.isfile(control_path):
+        sys.stderr.write(f"dpkg-deb: error: missing {control_path}\n")
+        return 2
+
+    mtime = int(os.environ.get("SOURCE_DATE_EPOCH", "1790000000"))
+    control_tar = _build_tar(debian_dir, mtime)
+    data_tar = _build_tar(src_dir, mtime, skip_top_name="DEBIAN")
+
+    out_parent = os.path.dirname(os.path.abspath(out_deb))
+    if out_parent:
+        os.makedirs(out_parent, exist_ok=True)
+
+    with open(out_deb, "wb") as fp:
+        fp.write(b"!<arch>\n")
+        fp.write(_ar_entry("debian-binary", b"2.0\n", mtime))
+        fp.write(_ar_entry("control.tar", control_tar, mtime))
+        fp.write(_ar_entry("data.tar", data_tar, mtime))
+    return 0
+
+
+def _read_control_from_deb(deb_path: str) -> str:
+    with open(deb_path, "rb") as fp:
+        data = fp.read()
+    if not data.startswith(b"!<arch>\n"):
+        raise ValueError("not an ar archive")
+    pos = 8
+    while pos + 60 <= len(data):
+        header = data[pos : pos + 60]
+        name = header[:16].decode("ascii", errors="replace").strip().rstrip("/")
+        size = int(header[48:58].decode("ascii").strip())
+        pos += 60
+        member = data[pos : pos + size]
+        pos += size + (size & 1)
+        if name.startswith("control.tar"):
+            mode = "r:*"
+            with tarfile.open(fileobj=io.BytesIO(member), mode=mode) as tf:
+                for ti in tf.getmembers():
+                    clean = ti.name.lstrip("./")
+                    if clean == "control":
+                        extracted = tf.extractfile(ti)
+                        if extracted is None:
+                            break
+                        return extracted.read().decode("utf-8")
+    raise ValueError("control file not found in deb")
+
+
+def cmd_field(deb_path: str, field_name: str | None) -> int:
+    text = _read_control_from_deb(deb_path)
+    if field_name is None:
+        sys.stdout.write(text)
+        return 0
+    target = field_name.lower() + ":"
+    for line in text.splitlines():
+        if line.lower().startswith(target):
+            sys.stdout.write(line.split(":", 1)[1].strip() + "\n")
+            return 0
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) >= 2 and argv[0] in ("-f", "--field"):
+        deb_path = argv[1]
+        field_name = argv[2] if len(argv) >= 3 else None
+        return cmd_field(deb_path, field_name)
+
+    build_mode = False
+    positional: list[str] = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("--build", "-b"):
+            build_mode = True
+        elif a == "--root-owner-group":
+            pass
+        elif a.startswith("-Z"):
+            if a == "-Z" and i + 1 < len(argv):
+                i += 1
+        elif a.startswith("-"):
+            sys.stderr.write(f"dpkg-deb: unsupported option {a}\n")
+            return 2
+        else:
+            positional.append(a)
+        i += 1
+
+    if build_mode and len(positional) == 2:
+        return cmd_build(positional[0], positional[1])
+
+    sys.stderr.write("usage: dpkg-deb --root-owner-group -Znone --build <dir> <deb> | dpkg-deb -f <deb> [field]\n")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

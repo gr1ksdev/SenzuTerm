@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The same window as values/styles.xml, marked dark in the phone's night
+         mode. Flutter draws every pixel itself, so for SenzuTerm's own screens
+         this changes nothing; it is what an embedded WebView reads for the
+         page's `prefers-color-scheme`. -->
+    <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
+        <item name="android:windowBackground">@color/senzu_bg</item>
+        <item name="android:isLightTheme">false</item>
+    </style>
+</resources>

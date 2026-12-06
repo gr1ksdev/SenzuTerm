@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+ * Copyright (c) 2026 Mohamed Mounir.  All rights reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+-->
+
+<resources>
+    <string name="containers_brand" translatable="false">ThothDock</string>
+    <string name="containers_tagline">Docker-compatible userspace engine</string>
+    <string name="containers_engine_running">Engine running</string>
+    <string name="containers_engine_offline">Engine offline</string>
+    <string name="containers_engine_detail">ThothDock %1$s · Docker API %2$s · %3$s</string>
+    <string name="containers_offline_hint">The ThothDock engine is not answering. The terminal still works; start the engine to manage containers here.</string>
+    <string name="containers_start_engine">Start engine</string>
+    <string name="containers_starting_engine">Starting the engine…</string>
+    <string name="containers_running">Running</string>
+    <string name="containers_stopped">Stopped</string>
+    <string name="containers_images">Images</string>
+    <string name="containers_empty">No containers yet. Create one in the terminal, for example: docker run -d alpine sleep 600</string>
+    <string name="containers_start">Start</string>
+    <string name="containers_stop">Stop</string>
+    <string name="containers_restart">Restart</string>
+    <string name="containers_logs">Logs</string>
+    <string name="containers_shell">Shell</string>
+    <string name="containers_delete">Delete</string>
+    <string name="containers_refresh">Refresh</string>
+    <string name="containers_delete_title">Delete %1$s?</string>
+    <string name="containers_delete_message">The container and its filesystem are removed. Named volumes are kept.</string>
+    <string name="containers_delete_running_message">The container is running: it will be stopped, then deleted with its filesystem. Named volumes are kept.</string>
+    <string name="containers_error_start">Could not start: %1$s</string>
+    <string name="containers_error_stop">Could not stop: %1$s</string>
+    <string name="containers_error_restart">Could not restart: %1$s</string>
+    <string name="containers_error_delete">Could not delete: %1$s</string>
+    <string name="containers_error_name">This container\'s name cannot be used in a command.</string>
+    <string name="containers_logs_title">Logs · %1$s</string>
+    <string name="containers_logs_invalid">No such container.</string>
+    <string name="panel_state_off">Web Panel is off</string>
+    <string name="panel_state_on">Web Panel is running</string>
+    <string name="panel_state_starting">Starting the Web Panel…</string>
+    <string name="panel_detail_off">It is off by default and uses no resources until you start it. It always stops when you leave ThothTerm.</string>
+    <string name="panel_detail_local">Open it in this phone\'s browser. Nothing leaves the phone.</string>
+    <string name="panel_detail_wifi">Open it from a computer or phone on the same Wi-Fi network.</string>
+    <string name="panel_start">Start Web Panel</string>
+    <string name="panel_stop">Stop Web Panel</string>
+    <string name="panel_mode_title">WHO CAN OPEN IT</string>
+    <string name="panel_local">This phone only</string>
+    <string name="panel_local_detail">Address 127.0.0.1. Only apps on this phone can reach it.</string>
+    <string name="panel_lan">Wi-Fi network</string>
+    <string name="panel_lan_detail">Address %1$s. Devices on this network can reach it.</string>
+    <string name="panel_lan_unavailable">Not connected to Wi-Fi or Ethernet.</string>
+    <string name="panel_lan_warning">On Wi-Fi, everyone on the network can reach the panel and try to pair. Use it only on a network you trust, and keep the pairing code private.</string>
+    <string name="panel_address_title">ADDRESS</string>
+    <string name="panel_address_hint">Use exactly this HTTPS address. It must start with https:// : a plain http:// address will not open the panel.</string>
+    <string name="panel_copy_url">Copy address</string>
+    <string name="panel_open_browser">Open in browser</string>
+    <string name="panel_url_copied">Address copied</string>
+    <string name="panel_no_browser">No browser found. Copy the address instead.</string>
+    <string name="panel_code_title">PAIRING CODE</string>
+    <string name="panel_code_state">Works once. Valid until %1$s.</string>
+    <string name="panel_code_expired">This code has expired. Create a new one.</string>
+    <string name="panel_code_used">No active code: the last one was used or ran out. Create a new one for the next browser.</string>
+    <string name="panel_code_wait">Creating a code…</string>
+    <string name="panel_new_code">New code</string>
+    <string name="panel_disconnected">Every paired browser was disconnected. A new pairing code is shown.</string>
+    <string name="panel_disconnect_all">Disconnect all devices</string>
+    <string name="panel_fingerprint_title">CERTIFICATE FINGERPRINT (SHA-256)</string>
+    <string name="panel_fingerprint_hint">The browser warns that the certificate is self-signed. Open the certificate details and continue only if its SHA-256 fingerprint matches this one.</string>
+    <string name="panel_copy_fingerprint">Copy fingerprint</string>
+    <string name="panel_fingerprint_copied">Fingerprint copied</string>
+    <string name="panel_failed">The Web Panel did not start: %1$s</string>
+    <string name="panel_help">The Web Panel has its own pairing code and certificate and is separate from LAN Mode. A paired browser stays connected only while this panel runs: Stop (or a restart) disconnects every browser, and each must pair again. \"New code\" only lets one more browser pair; \"Disconnect all devices\" ends every paired browser at once.</string>
+    <string name="images_title">Images</string>
+    <string name="volumes_title">Volumes</string>
+    <string name="images_summary">%1$d images · %2$s on disk</string>
+    <string name="volumes_summary">%1$d volumes</string>
+    <string name="images_empty">No images yet. Pull one in the terminal, for example: docker pull alpine</string>
+    <string name="volumes_empty">No volumes yet. Create one with: docker volume create data</string>
+    <string name="images_untagged">&lt;untagged&gt;</string>
+    <string name="list_engine_offline">The ThothDock engine is not answering. Start it from the Containers screen.</string>
+    <string name="list_readonly_hint">Read only for now. Manage items in the terminal with the docker command.</string>
+    <string name="nav_chip_containers">Containers</string>
+    <string name="nav_chip_images">Images</string>
+    <string name="nav_chip_volumes">Volumes</string>
+    <string name="nav_chip_panel">Web Panel</string>
+    <string name="nav_chip_apps">Apps</string>
+    <string name="apps_title">Apps</string>
+    <string name="apps_empty">No Flatpak apps or snaps yet. Install one in the terminal, for example: flatpak --user install flathub net.imaginaryinfinity.Squiid, or: sudo snap install hello</string>
+    <string name="apps_summary">%1$d apps · %2$d runtimes · %3$d running</string>
+    <string name="apps_hint">Run and Remove type the flatpak or snap command into the terminal; Stop ends a running app.</string>
+    <string name="apps_unsupported">This engine cannot list apps yet (ThothDock 0.3 or later is needed).</string>
+    <string name="apps_run">Run</string>
+    <string name="apps_stop">Stop</string>
+    <string name="apps_remove">Remove</string>
+    <string name="apps_installed">installed</string>
+    <string name="apps_running">running</string>
+    <string name="apps_remove_title">Remove %1$s?</string>
+    <string name="apps_remove_message">This types the uninstall command (flatpak uninstall, or sudo snap remove) into the terminal for %1$s. Its data in your home folder stays.</string>
+    <string name="apps_error_name">This app’s ID is not a valid Flatpak ID, so nothing is typed into the terminal.</string>
+    <string name="apps_error_stop">Could not stop the app: %1$s</string>
+    <string name="containers_volumes">Volumes</string>
+</resources>
